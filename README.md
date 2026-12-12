@@ -35,6 +35,54 @@ recursos.
 | --- | --- |
 | ![Um jogador na terra e outro sobre a lava, vistos um pelo outro](docs/images/mesma-sala.png) | ![Nayru's Love visto pelo parceiro](docs/images/magias.png) |
 
+## Como usar
+
+Abra o menu com Esc e entre na aba **Co-op**. Um jogador hospeda e os outros entram.
+
+### 1. Conectar (Steam & Amigos)
+
+<img src="docs/images/menu-steam.png" width="640" alt="Página Steam & Amigos, com os nomes dos amigos ocultados">
+
+- **Pela Steam:** quem hospeda clica em **Hospedar via Steam** e manda o código da sala. O outro cola em **Código** e clica em **Entrar pelo Código**, ou usa a lista de amigos para convidar ou entrar.
+- **Por IP / LAN:** quem hospeda clica em **Hospedar IP / LAN**. O outro digita o IP e a porta (padrão 21050) e conecta.
+
+### 2. Jogar junto (Party & Sala)
+
+<img src="docs/images/menu-party.png" width="640" alt="Página Party & Sala">
+
+Inimigos, chefes e objetos já são sincronizados só por estar conectado. A party serve para **dividir o progresso**:
+
+- Um jogador clica em **Criar Party** e convida o outro na lista de jogadores, que aceita o convite.
+- **Itens, baús e progresso:** o que um pega vale para a party. Só funciona com party.
+- **Rupees, munição e corações:** compartilha também os consumíveis. Precisa da opção acima.
+- **Salvar em conjunto:** quando um salva, todos salvam.
+- **Trazer quem entrar até mim:** quem entra aparece onde o host está.
+- **Notificar itens importantes:** avisa quando alguém pega um item importante.
+
+### 3. Nome, voz e skin (Skins & Perfil)
+
+<img src="docs/images/menu-skins.png" width="640" alt="Página Skins & Perfil com a prévia de uma skin">
+
+- **Origem do nome:** o nome que os outros veem pode vir da Steam, do save ou ser digitado.
+- **Alterar o tom da voz:** deixa a voz do seu Link mais grave ou mais aguda, para você e para os outros.
+- **Skin:** lista os `.o2r` e os pacotes em `mods\Skins`, com prévia 3D de criança e adulto. Quem não tem a sua skin a recebe de você.
+
+### 4. Regras do jogo (Sync & Combate)
+
+<img src="docs/images/menu-sync.png" width="640" alt="Página Sync & Combate">
+
+- **PvP:** vale entre dois jogadores quando os dois ativam.
+- **Ocultar jogadores em baús e cutscenes:** esconde o parceiro nessas horas.
+- **Cair em vez de morrer (host):** com a vida zerada você fica no chão. O parceiro chega perto e segura A para levantar, e você volta com 15% da vida. Precisa de alguém de pé na mesma sala.
+- **Chefes: cena em conjunto e puxar o parceiro (host):** em Gohma e King Dodongo, quem chega primeiro espera, o outro é puxado e a apresentação começa junta.
+- **Ícone de quem caiu:** coração que enche, com os segundos, ou coração que esvazia.
+- **Inventário com o jogo ao fundo:** experimental.
+- **Visual do fantasma:** como aparece quem já venceu o Dark Link e está esperando os outros.
+- **Voltar para a última porta:** use se ficar preso.
+- **Gravar log:** ajuda a descobrir problemas. **Abrir pasta de logs** leva aos arquivos.
+
+As opções marcadas com **(host)** valem para todos e só quem hospeda altera. Em uma party, quem altera é o host da party.
+
 ## Requisitos
 
 - **Ship of Harkinian 9.3.2 oficial** (SoH-Dewey-Charlie-Win64). Não funciona em outras versões nem no executável do
