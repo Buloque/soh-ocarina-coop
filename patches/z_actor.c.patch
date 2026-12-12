@@ -1,0 +1,297 @@
+--- a/z_actor.c
++++ b/z_actor.c
+@@ -18,6 +18,10 @@
+ #include "soh/ActorDB.h"
+ #include "soh/OTRGlobals.h"
+ #include "soh/ShipUtils.h"
++#include "ZeldaOnlineClient.hpp"
++#include "AbiSideTables.hpp"
++
++extern u8 gZeldaOnlineEngineCleanup;
+ 
+ #include <string.h>
+ #include <stdlib.h>
+@@ -691,7 +695,7 @@
+  * Unsets current scene switch flag.
+  */
+ void Flags_UnsetSwitch(PlayState* play, s32 flag) {
+-    u8 previouslyOn = Flags_GetSwitch(play, flag);
++    u8 previouslyOn = Flags_GetSwitch(play, flag) != 0;
+     if (flag < 0x20) {
+         play->actorCtx.flags.swch &= ~(1 << flag);
+     } else {
+@@ -1271,6 +1275,7 @@
+ }
+ 
+ void Actor_Destroy(Actor* actor, PlayState* play) {
++    gZeldaOnlineEngineCleanup = 1;
+     if (actor->destroy != NULL) {
+         if (GameInteractor_ShouldActorDestroy(actor)) {
+             actor->destroy(actor, play);
+@@ -1282,6 +1287,7 @@
+     }
+ 
+     NameTag_RemoveAllForActor(actor);
++    gZeldaOnlineEngineCleanup = 0;
+ }
+ 
+ void Actor_UpdatePos(Actor* actor) {
+@@ -2594,16 +2600,18 @@
+     unkFlag = 0;
+ 
+     if (play->numSetupActors != 0) {
+-        actorEntry = &play->setupActorList[0];
+-        for (i = 0; i < play->numSetupActors; i++) {
+-            Actor* spawnedActor = Actor_SpawnEntry(&play->actorCtx, actorEntry++, play);
+-
+-            // #region SOH [ObjectExtension] ActorListIndex tracking
+-            SetActorListIndex(spawnedActor, (s16)i);
+-            // #endregion
+-        }
+-        play->numSetupActors = 0;
+-        GameInteractor_ExecuteOnSceneSpawnActors();
++        if (!ZeldaOnline_ShouldBlockSetupActors()) {
++            actorEntry = &play->setupActorList[0];
++            for (i = 0; i < play->numSetupActors; i++) {
++                Actor* spawnedActor = Actor_SpawnEntry(&play->actorCtx, actorEntry++, play);
++
++                // #region SOH [ObjectExtension] ActorListIndex tracking
++                SetActorListIndex(spawnedActor, (s16)i);
++                // #endregion
++            }
++            play->numSetupActors = 0;
++            GameInteractor_ExecuteOnSceneSpawnActors();
++        }
+     }
+ 
+     if (actorCtx->unk_02 != 0) {
+@@ -2662,12 +2670,14 @@
+                 CollisionCheck_ResetDamage(&actor->colChkInfo);
+                 actor = actor->next;
+             } else if (actor->update == NULL) {
++                gZeldaOnlineEngineCleanup = 1;
+                 if (!actor->isDrawn) {
+                     actor = Actor_Delete(&play->actorCtx, actor, play);
+                 } else {
+                     Actor_Destroy(actor, play);
+                     actor = actor->next;
+                 }
++                gZeldaOnlineEngineCleanup = 0;
+             } else {
+                 Math_Vec3f_Copy(&actor->prevPos, &actor->world.pos);
+                 actor->xzDistToPlayer = Actor_WorldDistXZToActor(actor, &player->actor);
+@@ -3325,62 +3335,75 @@
+ //      array to spawn An example of what this fixes, is that it allows hookshot to be used as child
+ int gMapLoading = 0;
+ 
+-Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ, s16 rotX,
+-                   s16 rotY, s16 rotZ, s16 params) {
++static void Actor_InitWithDelay(Actor* actor, PlayState* play, int delayInit) {
++    Actor_SetWorldToHome(actor);
++    Actor_SetShapeRotToWorld(actor);
++    Actor_SetFocus(actor, 0.0f);
++    Math_Vec3f_Copy(&actor->prevPos, &actor->world.pos);
++    Actor_SetScale(actor, 0.01f);
++    actor->targetMode = 3;
++    actor->minVelocityY = -20.0f;
++    actor->xyzDistToPlayerSq = FLT_MAX;
++    actor->naviEnemyId = 0xFF;
++    actor->uncullZoneForward = 1000.0f;
++    actor->uncullZoneScale = 350.0f;
++    actor->uncullZoneDownward = 700.0f;
++    CollisionCheck_InitInfo(&actor->colChkInfo);
++    actor->floorBgId = BGCHECK_SCENE;
++    ActorShape_Init(&actor->shape, 0.0f, NULL, 0.0f);
++
++    if (!ZeldaOnline_ShouldActorDelayInit(actor) && !delayInit) {
++        if (Object_IsLoaded(&play->objectCtx, actor->objBankIndex)) {
++            Actor_SetObjectDependency(play, actor);
++            if (GameInteractor_ShouldActorInit(actor)) {
++                actor->init(actor, play);
++                actor->init = NULL;
++                GameInteractor_ExecuteOnActorInit(actor);
++            } else {
++                actor->init = NULL;
++                Actor_Kill(actor);
++            }
++        }
++    }
++}
++
++Actor* Actor_SpawnDirect(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ,
++                         s16 rotX, s16 rotY, s16 rotZ, f32 homeposX, f32 homeposY, f32 homeposZ,
++                         s16 homerotX, s16 homerotY, s16 homerotZ, s16 params, int delayInit) {
+     Actor* actor;
+     s32 objBankIndex;
+     u32 temp;
+ 
+     ActorDBEntry* dbEntry = ActorDB_Retrieve(actorId);
+-
+     assert(dbEntry->valid);
+-
+-    if (HREG(20) != 0) {
+-        // "Actor class addition [%d:%s]"
+-        osSyncPrintf("アクタークラス追加 [%d:%s]\n", actorId, dbEntry->name);
+-    }
+ 
+     if (actorCtx->total > ACTOR_NUMBER_MAX) {
+         LUSLOG_WARN("Actor_Spawn: Actor number max exceeded");
+-        // "Ａｃｔｏｒ set number exceeded"
+-        osSyncPrintf(VT_COL(YELLOW, BLACK) "Ａｃｔｏｒセット数オーバー\n" VT_RST);
+         return NULL;
+     }
+ 
+     objBankIndex = Ship_GetActorSpawnObjectIndex(play, dbEntry->objectId, actorId);
++    if (objBankIndex < 0 && (!gMapLoading || CVarGetInteger(CVAR_ENHANCEMENT("RandomizedEnemies"), 0))) {
++        objBankIndex = 0;
++    }
+ 
+     if ((objBankIndex < 0) ||
+         ((dbEntry->category == ACTORCAT_ENEMY) && Flags_GetClear(play, play->roomCtx.curRoom.num))) {
+-        // "No data bank!! <data bank＝%d> (profilep->bank=%d)"
+-        osSyncPrintf(VT_COL(RED, WHITE) "データバンク無し！！<データバンク＝%d>(profilep->bank=%d)\n" VT_RST,
+-                     objBankIndex, dbEntry->objectId);
+         Actor_FreeOverlay(dbEntry);
+         return NULL;
+     }
+ 
+     actor = ZELDA_ARENA_MALLOC_DEBUG(dbEntry->instanceSize);
+-
+     if (actor == NULL) {
+         LUSLOG_WARN("Actor_Spawn: Cannot allocate actor %s (0x%x)", dbEntry->name, actorId);
+-        // "Actor class cannot be reserved! %s <size＝%d bytes>"
+-        osSyncPrintf(VT_COL(RED, WHITE) "Ａｃｔｏｒクラス確保できません！ %s <サイズ＝%dバイト>\n", VT_RST,
+-                     dbEntry->name, dbEntry->instanceSize);
+         Actor_FreeOverlay(dbEntry);
+         return NULL;
+     }
+ 
+-    // #region SOH [ObjectExtension]
++    ZO_ClearActorController(actor);
+     SetActorListIndex(actor, -1);
+-    // #endregion
+-
+     assert(dbEntry->numLoaded < 255);
+-
+     dbEntry->numLoaded++;
+-
+-    if (HREG(20) != 0) {
+-        // "Actor client No. %d"
+-        osSyncPrintf("アクタークライアントは %d 個目です\n", dbEntry->numLoaded);
+-    }
+ 
+     memset((u8*)actor, 0, dbEntry->instanceSize);
+     actor->id = dbEntry->id;
+@@ -3398,45 +3421,60 @@
+     actor->update = dbEntry->update;
+     actor->draw = dbEntry->draw;
+     actor->room = play->roomCtx.curRoom.num;
+-    actor->home.pos.x = posX;
+-    actor->home.pos.y = posY;
+-    actor->home.pos.z = posZ;
+-    actor->home.rot.x = rotX;
+-    actor->home.rot.y = rotY;
+-    actor->home.rot.z = rotZ;
++    actor->home.pos.x = homeposX;
++    actor->home.pos.y = homeposY;
++    actor->home.pos.z = homeposZ;
++    actor->home.rot.x = homerotX;
++    actor->home.rot.y = homerotY;
++    actor->home.rot.z = homerotZ;
+     actor->params = params;
+ 
+     Actor_AddToCategory(actorCtx, actor, dbEntry->category);
+ 
+     temp = gSegments[6];
+-    Actor_Init(actor, play);
++    Actor_InitWithDelay(actor, play, delayInit);
+     gSegments[6] = temp;
+ 
+     GameInteractor_ExecuteOnActorSpawn(actor);
+-
+     return actor;
++}
++
++Actor* Actor_Spawn(ActorContext* actorCtx, PlayState* play, s16 actorId, f32 posX, f32 posY, f32 posZ, s16 rotX,
++                   s16 rotY, s16 rotZ, s16 params) {
++    (void)actorCtx;
++    (void)play;
++    return ZeldaOnlineClient_SpawnActor(actorId, posX, posY, posZ, rotX, rotY, rotZ, params);
++}
++
++Actor* Actor_SpawnAsChildDirect(ActorContext* actorCtx, Actor* parent, PlayState* play, s16 actorId, f32 posX, f32 posY,
++                                f32 posZ, s16 rotX, s16 rotY, s16 rotZ, f32 homeposX, f32 homeposY, f32 homeposZ,
++                                s16 homerotX, s16 homerotY, s16 homerotZ, s16 params, int delayInit) {
++    Actor* spawnedActor = Actor_SpawnDirect(actorCtx, play, actorId, posX, posY, posZ, rotX, rotY, rotZ,
++                                            homeposX, homeposY, homeposZ, homerotX, homerotY, homerotZ, params, delayInit);
++
++    if (spawnedActor == NULL) {
++        return NULL;
++    }
++
++    if (!GameInteractor_Should(VB_SET_CHILD_ACTOR_PARENT, true, spawnedActor)) {
++        return spawnedActor;
++    }
++
++    parent->child = spawnedActor;
++    spawnedActor->parent = parent;
++
++    if (spawnedActor->room >= 0) {
++        spawnedActor->room = parent->room;
++    }
++
++    return spawnedActor;
+ }
+ 
+ Actor* Actor_SpawnAsChild(ActorContext* actorCtx, Actor* parent, PlayState* play, s16 actorId, f32 posX, f32 posY,
+                           f32 posZ, s16 rotX, s16 rotY, s16 rotZ, s16 params) {
+-    Actor* spawnedActor = Actor_Spawn(actorCtx, play, actorId, posX, posY, posZ, rotX, rotY, rotZ, params);
+-
+-    if (spawnedActor == NULL) {
+-        return NULL;
+-    }
+-
+-    if (!GameInteractor_Should(VB_SET_CHILD_ACTOR_PARENT, true, spawnedActor)) {
+-        return spawnedActor;
+-    }
+-
+-    parent->child = spawnedActor;
+-    spawnedActor->parent = parent;
+-
+-    if (spawnedActor->room >= 0) {
+-        spawnedActor->room = parent->room;
+-    }
+-
+-    return spawnedActor;
++    (void)actorCtx;
++    (void)play;
++    return ZeldaOnlineClient_SpawnActorAsChild(parent, actorId, posX, posY, posZ, rotX, rotY, rotZ, params);
+ }
+ 
+ void Actor_SpawnTransitionActors(PlayState* play, ActorContext* actorCtx) {
+@@ -3486,6 +3524,9 @@
+     Actor* newHead;
+     ActorDBEntry* dbEntry;
+ 
++    gZeldaOnlineEngineCleanup = 1;
++    ZeldaOnlineClient_OnActorDeleted(actor);
++    ZO_ClearActorController(actor);
+     player = GET_PLAYER(play);
+ 
+     // Execute before actor memory is freed
+@@ -3527,6 +3568,7 @@
+ 
+     dbEntry->numLoaded--;
+     Actor_FreeOverlay(dbEntry);
++    gZeldaOnlineEngineCleanup = 0;
+ 
+     return newHead;
+ }
+@@ -3621,6 +3663,7 @@
+             Attention_FindActorInCategory(play, actorCtx, player, *entry);
+             entry++;
+         }
++        Attention_FindActorInCategory(play, actorCtx, player, ACTORCAT_PLAYER);
+ 
+         if (D_8015BBE8 == NULL) {
+             for (; i < ARRAY_COUNT(D_801160A0); i++) {

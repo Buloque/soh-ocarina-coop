@@ -1,0 +1,54 @@
+--- a/code_800F7260.c
++++ b/code_800F7260.c
+@@ -1,5 +1,10 @@
+ #include <libultraship/libultra.h>
+ #include "global.h"
++#include "AbstractActorSoundHelper.h"
++#include "../VoicePack.h"
++#include <libultraship/bridge/consolevariablebridge.h>
++
++extern PlayState* gPlayState;
+ #include "vt.h"
+ 
+ #include "soh/Enhancements/audio/AudioEditor.h"
+@@ -127,6 +132,27 @@
+ void Audio_PlaySfxGeneral(u16 sfxId, Vec3f* pos, u8 token, f32* freqScale, f32* vol, s8* reverbAdd) {
+     size_t i;
+     SoundRequest* req;
++    static f32 sLocalFreqRing[64];
++    static u32 sLocalFreqIdx = 0;
++
++    if (ZeldaOnline_ShouldSuppressActorSound(sfxId)) {
++        return;
++    }
++
++    if ((sfxId & 0xFF00) == 0x6800 && gPlayState != NULL && GET_PLAYER(gPlayState) != NULL &&
++        pos == &GET_PLAYER(gPlayState)->actor.projectedPos) {
++        f32 mult = CVarGetFloat("gAudioEditor.LinkVoiceFreqMultiplier", 1.0f);
++        // The game's Player_PlaySfx already passes the multiplier in freqScale; applying it here again would square it.
++        if (mult > 0.05f && mult != 1.0f && (freqScale == NULL || *freqScale == 1.0f)) {
++            u32 slot = sLocalFreqIdx++ & 63u;
++            sLocalFreqRing[slot] = (freqScale ? *freqScale : 1.0f) * mult;
++            freqScale = &sLocalFreqRing[slot];
++        }
++    }
++
++    if (SFX_BANK_SHIFT(sfxId) == BANK_VOICE) {
++        VoicePack_FilterSfx(pos);
++    }
+ 
+     if (!gSoundBankMuted[SFX_BANK_SHIFT(sfxId)]) {
+         req = &sSoundRequests[sSoundRequestWriteIndex];
+@@ -156,6 +182,12 @@
+         req->vol = vol;
+         req->reverbAdd = reverbAdd;
+         sSoundRequestWriteIndex++;
++
++        if (ZeldaOnline_ShouldTransmitActorSound(sfxId)) {
++            if (pos != NULL) {
++                ZeldaOnline_OnActorSound(sfxId, pos->x, pos->y, pos->z);
++            }
++        }
+     }
+ }
+ 

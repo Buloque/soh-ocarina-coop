@@ -1,0 +1,8 @@
+build/
+dist/
+test_env/
+upstream/
+src/zo/engine_patches/
+__pycache__/
+*.pyc
+*.log

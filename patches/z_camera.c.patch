@@ -1,0 +1,11 @@
+--- a/z_camera.c
++++ b/z_camera.c
+@@ -2992,7 +2992,7 @@
+         anim->roll = 0.0f;
+         anim->target = camera->target;
+         camera->animState++;
+-        if (anim->target->id > 0) {
++        if (anim->target->id >= 0) {
+             osSyncPrintf("camera: battle: target actor name " VT_FGCOL(BLUE) "%d" VT_RST "\n", anim->target->id);
+         } else {
+             osSyncPrintf("camera: battle: target actor name " VT_COL(RED, WHITE) "%d" VT_RST "\n", anim->target->id);

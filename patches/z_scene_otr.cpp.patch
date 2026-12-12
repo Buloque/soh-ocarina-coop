@@ -1,0 +1,30 @@
+--- a/z_scene_otr.cpp
++++ b/z_scene_otr.cpp
+@@ -5,7 +5,8 @@
+ #include <spdlog/spdlog.h>
+ 
+ #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
+-#include "ResourceManagerHelpers.h"
++#include "soh/ResourceManagerHelpers.h"
++#include "ZeldaOnlineClient.hpp"
+ #include "soh/resource/type/Scene.h"
+ #include "soh/resource/type/scenecommand/SetCameraSettings.h"
+ #include "soh/resource/type/scenecommand/SetCutscenes.h"
+@@ -477,6 +478,9 @@
+             gSegments[3] = VIRTUAL_TO_PHYSICAL(roomCtx->unk_34);
+ 
+             OTRScene_ExecuteCommands(play, (SOH::Scene*)roomCtx->roomToLoad);
++            if (roomCtx->prevRoom.num >= 0) {
++                ZeldaOnlineClient_OnRoomLoaded();
++            }
+ 
+             Player_SetBootData(play, GET_PLAYER(play));
+             Actor_SpawnTransitionActors(play, &play->actorCtx);
+@@ -517,6 +521,7 @@
+         auto roomData = std::static_pointer_cast<SOH::Scene>(
+             ResourceMgr_GetResourceByNameHandlingMQ(play->roomList[roomNum].fileName));
+         roomCtx->status = 1;
++        ZeldaOnlineClient_RequestRoomSceneChange(roomCtx->prevRoom.num < 0);
+         roomCtx->roomToLoad = roomData.get();
+ 
+         roomCtx->activeBufPage ^= 1;

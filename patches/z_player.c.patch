@@ -1,0 +1,226 @@
+--- a/z_player.c
++++ b/z_player.c
+@@ -4,8 +4,11 @@
+  * Description: Link
+  */
+ 
++#include <libultraship/luslog.h>
+ #include <libultraship/libultra.h>
+ #include "global.h"
++#include "PlayerSkin/PlayerSkin.h"
++const char* ZeldaOnline_LocalSkinName(void);
+ 
+ #include "overlays/actors/ovl_Bg_Heavy_Block/z_bg_heavy_block.h"
+ #include "overlays/actors/ovl_Door_Shutter/z_door_shutter.h"
+@@ -22,6 +25,7 @@
+ #include "objects/object_link_child/object_link_child.h"
+ #include <soh/Enhancements/custom-message/CustomMessageTypes.h>
+ #include "soh/Enhancements/game-interactor/vanilla-behavior/GIVanillaBehavior.h"
++#include "soh/Enhancements/controls/Mouse.h"
+ #include "soh/Enhancements/item-tables/ItemTableTypes.h"
+ #include "soh/Enhancements/cosmetics/cosmeticsTypes.h"
+ #include "soh/Enhancements/enhancementTypes.h"
+@@ -3280,7 +3284,7 @@
+     if (!(this->stateFlags1 & PLAYER_STATE1_BOOMERANG_THROWN)) {
+         Player_SetUpperActionFunc(this, func_80835C08);
+         LinkAnimation_PlayOnce(play, &this->upperSkelAnime, &gPlayerAnim_link_boom_catch);
+-        func_808357E8(this, gPlayerLeftHandBoomerangDLs);
++        func_808357E8(this, Player_GetSkin(this)->dlistGroups[PLAYER_MODELTYPE_LH_BOOMERANG]);
+         Player_PlaySfx(this, NA_SE_PL_CATCH_BOOMERANG);
+         Player_PlayVoiceSfx(this, NA_SE_VO_LI_SWORD_N);
+ 
+@@ -6354,8 +6358,10 @@
+                 } else {
+                     if ((Player_GetMeleeWeaponHeld(this) != 0) && Player_CanUpdateItems(this)) {
+                         func_8083BA90(play, this, PLAYER_MWA_JUMPSLASH_START, 5.0f, 5.0f);
++                    } else if (!Mouse_ShouldBlockRoll()) {
++                        Player_SetupRoll(this, play);
+                     } else {
+-                        Player_SetupRoll(this, play);
++                        return 0; // F nao rola: deixa os outros usos do A (guardar etc.) agirem
+                     }
+                 }
+ 
+@@ -6449,7 +6455,8 @@
+ s32 Player_ActionHandler_Roll(Player* this, PlayState* play) {
+     if (!Player_UpdateHostileLockOn(this) && !sUpperBodyIsBusy && !(this->stateFlags1 & PLAYER_STATE1_ON_HORSE) &&
+         CHECK_BTN_ALL(sControlInput->press.button, BTN_A)) {
+-        if (Player_TryRoll(this, play)) {
++        // O bloqueio do F vale so para o jogador (o Dark Link usa este mesmo codigo com entrada propria)
++        if (!(this->actor.category == ACTORCAT_PLAYER && Mouse_ShouldBlockRoll()) && Player_TryRoll(this, play)) {
+             return true;
+         } else if ((this->putAwayCooldownTimer == 0) && (this->heldItemAction >= PLAYER_IA_SWORD_MASTER)) {
+             Player_UseItem(play, this, ITEM_NONE);
+@@ -10813,7 +10820,8 @@
+     Player_UseItem(play, this, ITEM_NONE);
+     Player_SetEquipmentData(play, this);
+     this->prevBoots = this->currentBoots;
+-    Player_InitCommon(this, play, gPlayerSkelHeaders[((void)0, gSaveContext.linkAge)]);
++    Player_SetSkin(this, PlayerSkin_Get(ZeldaOnline_LocalSkinName()));
++    Player_InitCommon(this, play, Player_GetSkin(this)->skel[((void)0, gSaveContext.linkAge)]);
+     // `giObjectSegment` is used for both "get item" objects and title cards. The maximum size for
+     // get item objects is 0x2000 (see the assert in func_8083AE40), and the maximum size for
+     // title cards is 0x1000 * LANGUAGE_MAX since each title card image includes all languages.
+@@ -11548,8 +11556,8 @@
+ static Vec3f D_808547A4 = { 0.0f, 0.5f, 0.0f };
+ static Vec3f D_808547B0 = { 0.0f, 0.5f, 0.0f };
+ 
+-static Color_RGBA8 D_808547BC = { 255, 255, 100, 255 };
+-static Color_RGBA8 D_808547C0 = { 255, 50, 0, 0 };
++Color_RGBA8 D_808547BC = { 255, 255, 100, 255 };
++Color_RGBA8 D_808547C0 = { 255, 50, 0, 0 };
+ 
+ void Player_UpdateBurningDekuStick(PlayState* play, Player* this) {
+     f32 temp;
+@@ -12328,6 +12336,7 @@
+ } BunnyEarKinematics; // size = 0xC
+ 
+ static BunnyEarKinematics sBunnyEarKinematics;
++BunnyEarKinematics* gCurrentDrawBunnyEar = &sBunnyEarKinematics;
+ 
+ static Gfx* sMaskDlists[PLAYER_MASK_MAX - 1] = {
+     gLinkChildKeatonMaskDL, gLinkChildSkullMaskDL, gLinkChildSpookyMaskDL, gLinkChildBunnyHoodDL,
+@@ -12336,7 +12345,58 @@
+ 
+ static Vec3s D_80854864 = { 0, 0, 0 };
+ 
++// Co-op diagnostic for "Link attacks forever and cannot walk": logs the pad and Link's state when B misbehaves.
++static void Coop_LogStuckAttack(PlayState* play, Player* this) {
++    static s32 frames = 0;
++    static s32 presses = 0;
++    static s32 held = 0;
++    Input* input = &play->state.input[0];
++
++    if (this != GET_PLAYER(play)) {
++        return;
++    }
++    held = (input->cur.button & BTN_B) ? held + 1 : 0;
++    if (input->press.button & BTN_B) {
++        presses++;
++    }
++    if (++frames >= 100) {
++        if (presses >= 15 || held >= 100) {
++            LUSLOG_WARN("[co-op inputdiag] B presses=%d held=%d buttons=%04X stick=%d,%d stateFlags1=%08X melee=%d csAction=%d",
++                        presses, held, input->cur.button, input->cur.stick_x, input->cur.stick_y, this->stateFlags1,
++                        this->meleeWeaponState, this->csAction);
++        }
++        frames = 0;
++        presses = 0;
++    }
++}
++
++static void Coop_LogStuckAnim(PlayState* play, Player* this) {
++    static s32 frames = 0;
++    static void* lastFunc = NULL;
++
++    if (this != GET_PLAYER(play)) {
++        return;
++    }
++    if ((void*)this->actionFunc != lastFunc) {
++        lastFunc = (void*)this->actionFunc;
++        frames = 0;
++        return;
++    }
++    if ((this->actionFunc != Player_Action_Idle && this->actionFunc != Player_Action_808502D0) || (++frames % 100) != 0) {
++        return;
++    }
++    if (this->actionFunc == Player_Action_808502D0 || this->skelAnime.mode <= ANIMMODE_LOOP_INTERP) {
++        LUSLOG_WARN("[co-op animdiag] %s frames=%d mode=%d cur=%.1f end=%.1f len=%.1f anim=%p upperMode=%d "
++                    "stateFlags1=%08X melee=%d",
++                    this->actionFunc == Player_Action_Idle ? "idle" : "attack", frames, this->skelAnime.mode,
++                    this->skelAnime.curFrame, this->skelAnime.endFrame, this->skelAnime.animLength,
++                    this->skelAnime.animation, this->upperSkelAnime.mode, this->stateFlags1, this->meleeWeaponState);
++    }
++}
++
+ void Player_DrawGameplay(PlayState* play, Player* this, s32 lod, Gfx* cullDList, OverrideLimbDrawOpa overrideLimbDraw) {
++    Coop_LogStuckAttack(play, this);
++    Coop_LogStuckAnim(play, this);
+     static s32 D_8085486C = 255;
+ 
+     OPEN_DISPS(play->state.gfxCtx);
+@@ -12361,17 +12421,18 @@
+             gSPSegment(POLY_OPA_DISP++, 0x0B, bunnyEarMtx);
+ 
+             // Right ear
+-            earRot.x = sBunnyEarKinematics.rot.y + 0x3E2;
+-            earRot.y = sBunnyEarKinematics.rot.z + 0xDBE;
+-            earRot.z = sBunnyEarKinematics.rot.x - 0x348A;
++            BunnyEarKinematics* bk = gCurrentDrawBunnyEar ? gCurrentDrawBunnyEar : &sBunnyEarKinematics;
++            earRot.x = bk->rot.y + 0x3E2;
++            earRot.y = bk->rot.z + 0xDBE;
++            earRot.z = bk->rot.x - 0x348A;
+             Matrix_SetTranslateRotateYXZ(97.0f, -1203.0f - CVarGetFloat(CVAR_COSMETIC("BunnyHood.EarLength"), 0.0f),
+                                          -240.0f - CVarGetFloat(CVAR_COSMETIC("BunnyHood.EarSpread"), 0.0f), &earRot);
+             MATRIX_TOMTX(bunnyEarMtx++);
+ 
+             // Left ear
+-            earRot.x = sBunnyEarKinematics.rot.y - 0x3E2;
+-            earRot.y = -0xDBE - sBunnyEarKinematics.rot.z;
+-            earRot.z = sBunnyEarKinematics.rot.x - 0x348A;
++            earRot.x = bk->rot.y - 0x3E2;
++            earRot.y = -0xDBE - bk->rot.z;
++            earRot.z = bk->rot.x - 0x348A;
+             Matrix_SetTranslateRotateYXZ(97.0f, -1203.0f - CVarGetFloat(CVAR_COSMETIC("BunnyHood.EarLength"), 0.0f),
+                                          240.0f + CVarGetFloat(CVAR_COSMETIC("BunnyHood.EarSpread"), 0.0f), &earRot);
+             MATRIX_TOMTX(bunnyEarMtx);
+@@ -15920,9 +15981,9 @@
+         this->interactRangeActor->parent = &this->actor;
+ 
+         if (!LINK_IS_ADULT) {
+-            dLists = gPlayerLeftHandBgsDLs;
++            dLists = Player_GetSkin(this)->dlistGroups[PLAYER_MODELTYPE_LH_BGS];
+         } else {
+-            dLists = gPlayerLeftHandClosedDLs;
++            dLists = Player_GetSkin(this)->dlistGroups[PLAYER_MODELTYPE_LH_CLOSED];
+         }
+         this->leftHandDLists = &dLists[gSaveContext.linkAge];
+ 
+@@ -16234,7 +16295,7 @@
+         this->heldItemAction = this->itemAction = PLAYER_IA_NONE;
+         this->heldItemId = ITEM_NONE;
+         this->modelGroup = this->nextModelGroup = Player_ActionToModelGroup(this, PLAYER_IA_NONE);
+-        this->leftHandDLists = gPlayerLeftHandOpenDLs;
++        this->leftHandDLists = Player_GetSkin(this)->dlistGroups[PLAYER_MODELTYPE_LH_OPEN];
+ 
+         // If MS sword is shuffled and not in the players inventory, then we need to unequip the current sword
+         // and set swordless flag to mimic Link having his weapon knocked out of his hand in the Ganon fight
+@@ -16608,3 +16669,38 @@
+     F(sHeldItemButtonIsHeldDown)
+ 
+ SHIP_SAVESTATE_DEFINE(Player, PLAYER_SHIP_SAVESTATE_FIELDS)
++
++// SkelAnime_InitLink restarts the animation in LOOP mode with endFrame 0, which traps any action waiting for it
++// to finish. Keep the whole animation state and take only the new skeleton.
++static void Coop_SwapLinkSkeleton(PlayState* play, SkelAnime* skelAnime, FlexSkeletonHeader* skelHeader,
++                                  Vec3s* jointTable, Vec3s* morphTable) {
++    SkelAnime saved = *skelAnime;
++    void** skeleton;
++    u8 dListCount;
++
++    SkelAnime_InitLink(play, skelAnime, skelHeader, (LinkAnimationHeader*)saved.animation, 9, jointTable, morphTable,
++                       PLAYER_LIMB_MAX);
++    skeleton = skelAnime->skeleton;
++    dListCount = skelAnime->dListCount;
++
++    *skelAnime = saved;
++    skelAnime->skeleton = skeleton;
++    skelAnime->dListCount = dListCount;
++}
++
++void Player_ReapplySkeleton(Player* thisx, PlayState* play) {
++    PlayerSkin* skin = Player_GetSkin(thisx);
++    FlexSkeletonHeader* skelHeader = skin->skel[gSaveContext.linkAge];
++
++    if (thisx->skelAnime.animation == NULL) {
++        thisx->skelAnime.animation = GET_PLAYER_ANIM(PLAYER_ANIMGROUP_wait, thisx->modelAnimType);
++    }
++    if (thisx->upperSkelAnime.animation == NULL) {
++        thisx->upperSkelAnime.animation = Player_GetIdleAnim(thisx);
++    }
++
++    Coop_SwapLinkSkeleton(play, &thisx->skelAnime, skelHeader, thisx->jointTable, thisx->morphTable);
++    Coop_SwapLinkSkeleton(play, &thisx->upperSkelAnime, skelHeader, thisx->upperJointTable, thisx->upperMorphTable);
++
++    Player_SetModelGroup(thisx, thisx->modelGroup);
++}
