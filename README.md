@@ -1,6 +1,16 @@
-# Ocarina Co-op
+<p align="center">
+  <img src="docs/images/icon.png" width="128" alt="Ícone do Ocarina Co-op">
+</p>
 
-Jogue Ocarina of Time com um amigo no Ship of Harkinian 9.3.2, como um plugin do
+<h1 align="center">Ocarina Co-op</h1>
+
+<p align="center">Jogue Ocarina of Time com um amigo no Ship of Harkinian.</p>
+
+<p align="center">
+  <img src="docs/images/juntos.png" width="900" alt="As duas telas lado a lado: os dois Links na mesma sala, cada um vendo o nome do outro">
+</p>
+
+É um mod para o Ship of Harkinian 9.3.2, como plugin do
 [SoH Mod Loader](https://github.com/Buloque/soh-mod-loader). O `soh.exe` não é alterado.
 
 É uma adaptação do [Ocarina of Time Story Co-op](https://github.com/cranebeaker/ocarina-coop), de **cranebeaker**,
@@ -18,6 +28,12 @@ recursos.
   junta.
 - Skins `.o2r` e pacotes de skin com voz, com prévia 3D e tom de voz ajustável.
 - Compartilhamento de itens, rupees e corações, PvP e outras opções, na aba **Co-op** do menu Esc.
+
+## Imagens
+
+| A mesma sala nas duas telas | A magia de um aparece para o outro |
+| --- | --- |
+| ![Um jogador na terra e outro sobre a lava, vistos um pelo outro](docs/images/mesma-sala.png) | ![Nayru's Love visto pelo parceiro](docs/images/magias.png) |
 
 ## Requisitos
 
