@@ -1,5 +1,11 @@
 # Changelog — Ocarina Co-op (`70_OcarinaCoop.dll`)
 
+## v33 e v34 — release 1.1.0
+
+- **Dark Link com a sua skin:** se a skin tem um modelo de Dark Link (`objects/object_torch2/`), o seu Dark Link aparece com ele. Quem vence e vira fantasma vê o Dark Link do parceiro com o modelo da skin do parceiro. O seu não muda por causa da skin de ninguém. Skins sem esse modelo continuam com o Dark Link original.
+- Corrigido: quem tinha virado fantasma no duelo do Dark Link e saía do templo com Ctrl+R (ou por um teleporte) continuava meio invisível para o parceiro em todas as áreas, até reconectar.
+- Todos os jogadores precisam desta versão.
+
 ## v32 — release 1.0.1
 
 - **Cena em conjunto em todas as cutscenes** (antes só Gohma e King Dodongo). Quando um jogador dispara uma cutscene, os outros da mesma idade são puxados e assistem também, com ou sem party. Quem disparou não espera: o parceiro começa alguns segundos depois. Nas cutscenes programadas dentro de chefes (além de Gohma e Dodongo) o parceiro é só puxado.

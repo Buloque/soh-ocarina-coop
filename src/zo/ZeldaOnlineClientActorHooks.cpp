@@ -6,6 +6,7 @@
 #include "soh/Enhancements/game-interactor/GameInteractor_Hooks.h"
 #include "ActorControllers/PlayerPuppetController.hpp"
 #include "DarkLinkDuel.hpp"
+#include "DarkLinkSkin.hpp"
 #include "GhostLook.hpp"
 #include "DownedRevive.hpp"
 #include "CoopCutscene.hpp"
@@ -166,8 +167,13 @@ COND_ID_HOOK(ShouldActorUpdate, ACTOR_EN_TORCH2, enabled, [&](void* ref, bool* s
     Actor* a = static_cast<Actor*>(ref);
     if (!(a->params & DarkLinkDuel::MIRROR)) {
         m_applyingRemoteSpawn = true; // my own Dark Link: its drops are mine only
+        DarkLinkSkin::Apply(a, gPlayState, Player_GetSkin(GET_PLAYER(gPlayState)));
         return;
     }
+    AbstractActorController* owner = GetNetworkController(a->params & 0x3FFF);
+    if (owner != nullptr && owner->IsPlayer())
+        DarkLinkSkin::Apply(a, gPlayState,
+                            PlayerSkin_Get(static_cast<PlayerPuppetController*>(owner)->SkinName().c_str()));
     *should = false;
     a->flags &= ~(ACTOR_FLAG_ATTENTION_ENABLED | ACTOR_FLAG_HOSTILE);
     auto it = DarkLinkDuel::sPeers.find(a->params & 0x3FFF);

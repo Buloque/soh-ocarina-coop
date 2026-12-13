@@ -57,6 +57,9 @@ typedef struct PlayerSkin {
 
     // Built to point into the arrays above, in PLAYER_MODELTYPE order.
     Gfx** dlistGroups[PLAYER_MODELTYPE_MAX];
+
+    // Dark Link drawn with this skin (objects/object_torch2/gDarkLinkSkel); the game's own when the skin has none.
+    FlexSkeletonHeader* darkSkel;
 } PlayerSkin;
 
 // Returns the vanilla table when name is empty, "link" or the skin is missing.

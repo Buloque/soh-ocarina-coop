@@ -34,7 +34,10 @@ inline bool Fresh(u32 f, u32 max) { return gPlayState && gPlayState->gameplayFra
 inline bool InDuelRoom() {
     return gPlayState && gPlayState->sceneNum == SCENE_WATER_TEMPLE && gPlayState->roomCtx.curRoom.num == sDuelRoom;
 }
+// Ghosts only exist in the temple. A player who left it without saying so (Ctrl+R, a warp) sends no more states, so
+// the last one heard means nothing anywhere else; back in the temple a new one arrives within a few frames.
 inline bool IsPeerGhost(int id) { // no age limit: a paused ghost sends nothing
+    if (!gPlayState || gPlayState->sceneNum != SCENE_WATER_TEMPLE) return false;
     auto it = sPeers.find(id);
     return it != sPeers.end() && it->second.state == GHOST;
 }

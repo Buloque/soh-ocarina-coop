@@ -26,7 +26,8 @@ recursos.
   levantá-lo, com 15% da vida.
 - **Cutscenes em conjunto** (opção do host): quando um jogador dispara uma cutscene, o outro é puxado e assiste
   também. Em Gohma e King Dodongo a apresentação espera e começa junta.
-- Skins `.o2r` e pacotes de skin com voz, com prévia 3D e tom de voz ajustável.
+- Skins `.o2r` e pacotes de skin com voz, com prévia 3D e tom de voz ajustável. Se a skin tiver modelo de Dark Link,
+  o seu Dark Link usa o dela.
 - Compartilhamento de itens, rupees e corações, PvP e outras opções, na aba **Co-op** do menu Esc.
 
 ## Imagens
@@ -34,6 +35,49 @@ recursos.
 | A mesma sala nas duas telas | A magia de um aparece para o outro |
 | --- | --- |
 | ![Um jogador na terra e outro sobre a lava, vistos um pelo outro](docs/images/mesma-sala.png) | ![Nayru's Love visto pelo parceiro](docs/images/magias.png) |
+
+## Exemplos
+
+### O duelo do Dark Link
+
+<img src="docs/images/dark-link.png" width="900" alt="Templo da Água nas duas telas: à esquerda um jogador enfrenta o próprio Dark Link; à direita o parceiro, já fantasma, assiste">
+
+1. Cada um enfrenta o seu Dark Link. Enquanto os dois lutam, um não vê o outro.
+2. Quem vence primeiro vira fantasma (à direita na captura, meio invisível) e assiste o parceiro, inclusive o Dark Link
+   dele.
+3. Se a skin tiver um Dark Link próprio, cada Dark Link aparece com o modelo de quem o enfrenta. Na captura as skins em
+   uso não tinham esse modelo, então os dois são os originais.
+
+### Cada um com a sua skin
+
+<img src="docs/images/skins.png" width="480" alt="Dois jogadores na mesma casa, cada um com uma skin diferente">
+
+Cada jogador escolhe a própria skin em **Skins & Perfil**, e o parceiro a vê sem instalar nada (pacotes de até 32 MB). As skins das capturas
+(Linkle, de Aike, e Saria) são mods de outras pessoas e não vêm neste repositório.
+
+### Exemplo de pacote de skin
+
+Um pacote é um `.zip` em `mods\Skins\`. O nome do zip é o nome que aparece no menu:
+
+```text
+mods\Skins\Minha Skin.zip
+├── minhaskin-adult-model.o2r        modelo adulto
+├── minhaskin-child-model.o2r        modelo criança
+├── minhaskin-adult-model-dark.o2r   Dark Link (opcional)
+├── minhaskin-adult-voice.o2r        voz adulto (opcional)
+└── minhaskin-child-voice.o2r        voz criança (opcional)
+```
+
+- Dentro dos `.o2r`, os arquivos ficam nos mesmos caminhos do jogo, com ou sem `alt/`.
+- Os modelos precisam estar em XML; o formato binário não é aceito.
+- O Dark Link vai em `objects/object_torch2/`, com o esqueleto `gDarkLinkSkel` de 21 membros. Espada, escudo e bainha
+  fazem parte dele.
+- O nome de pelo menos um `.o2r` precisa conter `-adult-model`, `-child-model`, `-adult-voice` ou `-child-voice`; sem
+  isso o zip é ignorado.
+- Os arquivos do exemplo ficam **dentro do `.zip`**. Soltos em `mods\`, inclusive em `mods\Skins\`, o jogo troca o
+  modelo e a voz de todos.
+- Um `.o2r` avulso em `mods\Skins\` só funciona como skin de um jogador se os arquivos dele estiverem dentro de uma
+  pasta com o nome do próprio arquivo (`NomeDoArquivo/objects/...`).
 
 ## Como usar
 
@@ -102,12 +146,6 @@ As opções marcadas com **(host)** valem para todos e só quem hospeda altera. 
 3. Abra o jogo, aperte Esc e use a aba **Co-op**: um jogador hospeda, o outro entra.
 
 Para remover, apague `plugins\70_OcarinaCoop.dll`.
-
-### Pacotes de skin (modelo adulto/criança + voz)
-
-Coloque em `mods\Skins\` um `.zip` com os `.o2r` do pacote (nomes `*-adult-model*`, `*-adult-voice*`,
-`*-child-model*`, `*-child-voice*`). O nome do zip vira o nome da skin. Não deixe esses `.o2r` soltos em `mods\`: lá o
-jogo troca a voz de todos.
 
 ## Limites conhecidos
 

@@ -169,8 +169,15 @@ void BuildGroups(PlayerSkin& out) {
     out.dlistGroups[PLAYER_MODELTYPE_WAIST] = out.waist;
 }
 
+alignas(2) const char sDarkLinkSkel[] = "__OTR__objects/object_torch2/gDarkLinkSkel";
+
 void Fill(PlayerSkin& out, const std::string* skin) {
     memset(&out, 0, sizeof(out));
+
+    out.darkSkel = (FlexSkeletonHeader*)sDarkLinkSkel;
+    if (skin != nullptr) {
+        out.darkSkel = (FlexSkeletonHeader*)Reroot(*skin, (void*)sDarkLinkSkel);
+    }
 
     for (int age = 0; age < 2; age++) {
         out.skel[age] = gPlayerSkelHeaders[age];
