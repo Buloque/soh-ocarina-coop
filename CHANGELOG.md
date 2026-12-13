@@ -1,5 +1,19 @@
 # Changelog — Ocarina Co-op (`70_OcarinaCoop.dll`)
 
+## v32 — release 1.0.1
+
+- **Cena em conjunto em todas as cutscenes** (antes só Gohma e King Dodongo). Quando um jogador dispara uma cutscene, os outros da mesma idade são puxados e assistem também, com ou sem party. Quem disparou não espera: o parceiro começa alguns segundos depois. Nas cutscenes programadas dentro de chefes (além de Gohma e Dodongo) o parceiro é só puxado.
+- Ficam de fora: voo da coruja, canções de teletransporte, troca de idade na Master Sword, corridas e minijogos, e quem está no meio de uma luta de chefe. Se quem dispara usa as opções de pular cutscene, não há o que acompanhar.
+- **Padrões:** "cair em vez de morrer", "cutscenes em conjunto" e "inventário com o jogo ao fundo" ligados; fantasma "meio invisível"; "gravar log" desligado. Configurações salvas por versões anteriores recebem esses padrões uma única vez.
+- **Voz:** botões Grossa (50), Normal (100) e Fina (135).
+- Quem é puxado ou teletransportado para outro lugar vê o nome do lugar na chegada, como quem entrou andando.
+- Todos os jogadores precisam da v32.
+
+## v31 — 2026-12-12
+
+### Corrigido
+- Sem `steam_api64.dll` na pasta do jogo, o mod agora cria o arquivo sozinho e a conexão pela Steam funciona numa instalação nova.
+
 ## v30 — 2026-12-12 (versão oficial)
 
 ### Alterado

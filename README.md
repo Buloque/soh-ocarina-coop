@@ -24,8 +24,8 @@ recursos.
 - Jogar por Steam (sem abrir portas no roteador) ou por IP / LAN, com o servidor dentro do próprio mod.
 - **Cair em vez de morrer** (opção do host): quem chega a zero de vida fica no chão, e o parceiro segura A para
   levantá-lo, com 15% da vida.
-- **Chefes em conjunto** (opção do host): a apresentação de Gohma e de King Dodongo espera os jogadores e começa
-  junta.
+- **Cutscenes em conjunto** (opção do host): quando um jogador dispara uma cutscene, o outro é puxado e assiste
+  também. Em Gohma e King Dodongo a apresentação espera e começa junta.
 - Skins `.o2r` e pacotes de skin com voz, com prévia 3D e tom de voz ajustável.
 - Compartilhamento de itens, rupees e corações, PvP e outras opções, na aba **Co-op** do menu Esc.
 
@@ -64,22 +64,24 @@ Inimigos, chefes e objetos já são sincronizados só por estar conectado. A par
 <img src="docs/images/menu-skins.png" width="640" alt="Página Skins & Perfil com a prévia de uma skin">
 
 - **Origem do nome:** o nome que os outros veem pode vir da Steam, do save ou ser digitado.
-- **Alterar o tom da voz:** deixa a voz do seu Link mais grave ou mais aguda, para você e para os outros.
+- **Alterar o tom da voz:** deixa a voz do seu Link mais grave ou mais aguda, para você e para os outros. Há botões prontos: **Grossa**, **Normal** e **Fina**.
 - **Skin:** lista os `.o2r` e os pacotes em `mods\Skins`, com prévia 3D de criança e adulto. Quem não tem a sua skin a recebe de você.
 
 ### 4. Regras do jogo (Sync & Combate)
 
 <img src="docs/images/menu-sync.png" width="640" alt="Página Sync & Combate">
 
+"Cair em vez de morrer", as cutscenes em conjunto e o inventário com o jogo ao fundo vêm ligados. As capturas são da 1.0.0 e alguns textos mudaram.
+
 - **PvP:** vale entre dois jogadores quando os dois ativam.
 - **Ocultar jogadores em baús e cutscenes:** esconde o parceiro nessas horas.
 - **Cair em vez de morrer (host):** com a vida zerada você fica no chão. O parceiro chega perto e segura A para levantar, e você volta com 15% da vida. Precisa de alguém de pé na mesma sala.
-- **Chefes: cena em conjunto e puxar o parceiro (host):** em Gohma e King Dodongo, quem chega primeiro espera, o outro é puxado e a apresentação começa junta.
+- **Cutscenes em conjunto e puxar o parceiro (host):** quem dispara uma cutscene não espera; o outro, da mesma idade, é puxado e começa a assistir alguns segundos depois. Em Gohma e King Dodongo, quem chega primeiro espera e a apresentação começa junta. Nos outros chefes o parceiro é só puxado. Ficam de fora o voo da coruja, as canções de teletransporte, a troca de idade, as corridas e os minijogos.
 - **Ícone de quem caiu:** coração que enche, com os segundos, ou coração que esvazia.
 - **Inventário com o jogo ao fundo:** experimental.
 - **Visual do fantasma:** como aparece quem já venceu o Dark Link e está esperando os outros.
 - **Voltar para a última porta:** use se ficar preso.
-- **Gravar log:** ajuda a descobrir problemas. **Abrir pasta de logs** leva aos arquivos.
+- **Gravar log:** desligado por padrão; ligue para descobrir problemas. **Abrir pasta de logs** leva aos arquivos.
 
 As opções marcadas com **(host)** valem para todos e só quem hospeda altera. Em uma party, quem altera é o host da party.
 
@@ -89,8 +91,8 @@ As opções marcadas com **(host)** valem para todos e só quem hospeda altera. 
   Ocarina Story Co-op.
 - [SoH Mod Loader](https://github.com/Buloque/soh-mod-loader/releases/latest), versão mais recente.
 - A **mesma versão do mod** em todos os jogadores.
-- Para jogar pela Steam: a Steam aberta e um `steam_api64.dll` ao lado do `soh.exe`. Esse arquivo é da Valve e não
-  vem no zip. Sem ele, a conexão por IP / LAN continua funcionando.
+- Para jogar pela Steam: a Steam aberta. Se não houver um `steam_api64.dll` (arquivo da Valve) ao lado do
+  `soh.exe`, o mod da release cria um.
 
 ## Instalar
 
@@ -141,6 +143,9 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64
 ```powershell
 cmake --build build --config Release
 ```
+
+Para o mod criar o `steam_api64.dll` sozinho, coloque o arquivo do Steamworks SDK em `third_party\steam\` antes de
+configurar o CMake. Ele não faz parte deste repositório.
 
 A compilação a partir de um clone limpo ainda não foi testada.
 

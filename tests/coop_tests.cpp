@@ -1,5 +1,6 @@
 #include "coop/enemy_harness.h"
 #include "net/embedded_server.h"
+#include "net/steam_dll.h"
 #include "net/oot_server/BytePacking.hpp"
 #include "net/oot_server/ByteStream.hpp"
 #include "net/oot_server/Packet.hpp"
@@ -482,7 +483,34 @@ void TestOOTServerAuthAndSkinTransfer() {
 
 } // namespace
 
+// The mod writes the steam_api64.dll it carries into a game folder that has none, and leaves an existing one alone.
+static void TestSteamApiDllProvided() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / ("coop_steam_" + std::to_string(GetCurrentProcessId()));
+    fs::create_directories(dir);
+    const fs::path dll = dir / "steam_api64.dll";
+    const bool made = coop::ProvideSteamApiDll(dll);
+    bool good = made && fs::file_size(dll) > 100000;
+    if (good) {
+        const HMODULE m = LoadLibraryW(dll.c_str());
+        good = m && GetProcAddress(m, "SteamAPI_InitFlat");
+        if (m) FreeLibrary(m);
+    }
+    std::ofstream(dir / "mine.dll") << "x";
+    good = good && coop::ProvideSteamApiDll(dir / "mine.dll") && fs::file_size(dir / "mine.dll") == 1;
+    size_t files = 0;
+    for ([[maybe_unused]] const auto& e : fs::directory_iterator(dir)) ++files;
+    good = good && files == 2; // no temporary left behind
+    fs::remove_all(dir);
+    if (!good) {
+        printf("[FAIL] TestSteamApiDllProvided\n");
+        exit(1);
+    }
+    printf("[PASS] TestSteamApiDllProvided\n");
+}
+
 int main() {
+    TestSteamApiDllProvided();
     // COOP_TEST_SERVE=1: only run a room server, for hands-on testing with two game clients (OOT_SERVER=...).
     if (std::getenv("COOP_TEST_SERVE") != nullptr) {
         coop::EmbeddedServer::Instance().Start(21050);

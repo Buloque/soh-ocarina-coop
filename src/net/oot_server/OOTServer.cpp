@@ -2114,10 +2114,13 @@ namespace ZeldaOnline
 		{
 			auto party = player->GetParty();
 			Scene* scene = player->CurrentScene();
-			if (!party || !party->StoryCoop() || scene == nullptr || data.BytesLeft() < 3 || data.BytesLeft() > 1100)
+			if (scene == nullptr || data.BytesLeft() < 3 || data.BytesLeft() > 1100)
 				break;
 
 			auto kind = data.Read<PackedUInt1>().value();
+			const bool together = (kind & 4) != 0; // "cena em conjunto": everybody, wherever they are
+			if (!together && (!party || !party->StoryCoop()))
+				break;
 			auto entrance = data.Read<PackedUInt2>().value();
 			auto index = data.Read<PackedUInt2>().value();
 			auto path = data.ReadString(data.BytesLeft());
@@ -2126,7 +2129,16 @@ namespace ZeldaOnline
 			ByteStream packet = newPacket(SERVER_PACKET_STORY_CUTSCENE);
 			packet << PackedUInt2((unsigned int)player->NetworkID()) << PackedUInt1(kind) << PackedUInt2(entrance)
 			       << PackedUInt2(index) << path;
-			party->SendToScene(scene, packet, player);
+			if (!together) {
+				party->SendToScene(scene, packet, player);
+				break;
+			}
+			for (auto& entry : m_players) {
+				auto& other = entry.second;
+				if (entry.first != player->NetworkID() && other->PartyGetID() == player->PartyGetID() &&
+					other->Age() == player->Age())
+					other->SendPacket(packet);
+			}
 		}
 		break;
 

@@ -45,17 +45,19 @@ int g_previewAge = 0; // 0 = Adulto, 1 = Crianca
 int g_shareItemsAndChests = 1;
 int g_shareAmmoRupeesHp = 0;
 int g_notifyImportantItems = 1;
-int g_ghostStyle = 0; // 0 azulado, 1 meio invisível
+int g_ghostStyle = 1; // 0 azulado, 1 meio invisível
 int g_downedStyle = 0; // ícone de quem caiu: 0 enche ao levantar, 1 esvazia com o tempo
-int g_downedRevive = 0;
-int g_coopCutscene = 0;
-int g_livePause = 0;
+int g_downedRevive = 1;
+int g_coopCutscene = 1;
+int g_livePause = 1;
 int g_pvpEnabled = 0;
 int g_hidePlayersInCutscenes = 1;
 int g_sharedSave = 1;
 int g_teleportOnJoin = 1;
 int g_debugFollowPlayer = 0;
-int g_logEnabled = 1;
+int g_logEnabled = 0;
+// Bumped when a default changes, so configs saved by older versions receive the new ones once.
+constexpr int kDefaultsVersion = 2;
 int g_friendRefreshTick = 0;
 std::unordered_map<std::uint64_t, std::chrono::steady_clock::time_point> g_inviteCooldowns;
 
@@ -204,6 +206,7 @@ void SavePersistentConfig() {
     out << "CoopCutscene=" << g_coopCutscene << "\n";
     out << "LivePause=" << g_livePause << "\n";
     out << "LogEnabled=" << g_logEnabled << "\n";
+    out << "Defaults=" << kDefaultsVersion << "\n";
 }
 
 bool LoadPersistentConfig() {
@@ -211,6 +214,7 @@ bool LoadPersistentConfig() {
     std::ifstream in(path);
     if (!in.is_open()) return false;
     std::string line;
+    int defaults = 1;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         const auto eq = line.find('=');
@@ -243,8 +247,34 @@ bool LoadPersistentConfig() {
         else if (key == "CoopCutscene") g_coopCutscene = std::atoi(val.c_str()) ? 1 : 0;
         else if (key == "LivePause") g_livePause = std::atoi(val.c_str()) ? 1 : 0;
         else if (key == "LogEnabled") g_logEnabled = std::atoi(val.c_str()) ? 1 : 0;
+        else if (key == "Defaults") defaults = std::atoi(val.c_str());
+    }
+    if (defaults < kDefaultsVersion) {
+        in.close();
+        g_downedRevive = g_coopCutscene = g_livePause = g_ghostStyle = 1;
+        g_logEnabled = 0;
+        g_menu->set_int(kModKey, "DownedRevive", 1);
+        g_menu->set_int(kModKey, "CoopCutscene", 1);
+        g_menu->set_int(kModKey, "LivePause", 1);
+        g_menu->set_int(kModKey, "GhostStyle", 1);
+        g_menu->set_int(kModKey, "LogEnabled", 0);
+        SavePersistentConfig();
     }
     return true;
+}
+
+// The log option alone, needed before the rest of the config: a start that crashes must still be written down.
+bool SavedLogOn() {
+    int on = g_menu->get_int(kModKey, "LogEnabled", 0);
+    int defaults = kDefaultsVersion;
+    std::ifstream in(PersistentConfigPath());
+    std::string line;
+    if (in.is_open()) defaults = 1;
+    while (std::getline(in, line)) {
+        if (line.rfind("LogEnabled=", 0) == 0) on = std::atoi(line.c_str() + 11);
+        else if (line.rfind("Defaults=", 0) == 0) defaults = std::atoi(line.c_str() + 9);
+    }
+    return defaults >= kDefaultsVersion && on != 0;
 }
 
 void AutoSelectPreviewAge(const SkinInfo& skin) {
@@ -267,6 +297,7 @@ void OnReady(void*) {
     if (!g_menu) return;
 
     ClearReceivedSkins(); // before anything is mounted
+    Logger::SetEnabled(SavedLogOn());
     CoopBridge::Instance().OnGameReady(g_gameDir);
     SteamRelay::Instance().Init(g_gameDir);
     SkinPreview::Init(g_gameDir);
@@ -297,7 +328,7 @@ void OnReady(void*) {
     g_livePause = g_menu->get_int(kModKey, "LivePause", g_livePause);
     g_sharedSave = g_menu->get_int(kModKey, "SharedSave", 1);
     g_teleportOnJoin = g_menu->get_int(kModKey, "TeleportOnJoin", 1);
-    g_logEnabled = g_menu->get_int(kModKey, "LogEnabled", 1);
+    g_logEnabled = g_menu->get_int(kModKey, "LogEnabled", 0);
 
     if (!LoadPersistentConfig()) {
         SavePersistentConfig();
@@ -691,6 +722,16 @@ void DrawSkinsProfilePage(void*) {
         PushIdentityToBridge();
         SavePersistentConfig();
     }
+    const std::pair<const char*, int> voices[] = { { "Voz grossa", 50 }, { "Voz normal", 100 }, { "Voz fina", 135 } };
+    for (const auto& [label, percent] : voices) {
+        if (!g_menu->button(label)) continue;
+        g_pitchEnabled = 1;
+        g_pitchPercent = percent;
+        g_menu->set_int(kModKey, "PitchEnabled", g_pitchEnabled);
+        g_menu->set_int(kModKey, "PitchPercent", g_pitchPercent);
+        PushIdentityToBridge();
+        SavePersistentConfig();
+    }
 
     Section("SKIN");
     int idx = sm.SelectedIndex();
@@ -761,15 +802,15 @@ void DrawSyncCombatPage(void*) {
     if (guest) {
         g_menu->text(revive ? "Cair em vez de morrer: ligado (definido pelo host)"
                             : "Cair em vez de morrer: desligado (definido pelo host)");
-        g_menu->text(snap.coopCutscene ? "Chefes: cena em conjunto: ligado (definido pelo host)"
-                                       : "Chefes: cena em conjunto: desligado (definido pelo host)");
+        g_menu->text(snap.coopCutscene ? "Cutscenes em conjunto: ligado (definido pelo host)"
+                                       : "Cutscenes em conjunto: desligado (definido pelo host)");
     } else {
         if (g_menu->checkbox("Cair em vez de morrer (host)", &g_downedRevive)) {
             g_menu->set_int(kModKey, "DownedRevive", g_downedRevive);
             PushBehaviorOptionsToBridge();
             SavePersistentConfig();
         }
-        if (g_menu->checkbox("Chefes: cena em conjunto e puxar o parceiro (host)", &g_coopCutscene)) {
+        if (g_menu->checkbox("Cutscenes em conjunto e puxar o parceiro (host)", &g_coopCutscene)) {
             g_menu->set_int(kModKey, "CoopCutscene", g_coopCutscene);
             PushBehaviorOptionsToBridge();
             SavePersistentConfig();
@@ -806,7 +847,9 @@ void DrawSyncCombatPage(void*) {
         Logger::SetEnabled(g_logEnabled != 0);
         SavePersistentConfig();
     }
-    g_menu->text(("Arquivo: logs/" + Logger::CurrentLogFilename()).c_str());
+    if (g_logEnabled) {
+        g_menu->text(("Arquivo: logs/" + Logger::CurrentLogFilename()).c_str());
+    }
     if (g_menu->button("Abrir pasta de logs")) {
         const std::filesystem::path logDir = std::filesystem::path(g_gameDir) / L"logs";
         ShellExecuteW(nullptr, L"open", logDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);

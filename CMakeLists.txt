@@ -5,6 +5,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+# keep the builder's folders out of __FILE__ in the released DLL
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" SOURCE_DIR_NATIVE)
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${SOURCE_DIR_NATIVE}\\>")
+
 add_library(miniz STATIC
     third_party/miniz/miniz.c
     third_party/miniz/miniz_tdef.c
@@ -43,6 +47,7 @@ add_library(70_OcarinaCoop SHARED
     src/core/hook_engine.cpp
     src/net/embedded_server.cpp
     src/net/steam_relay.cpp
+    src/net/steam_dll.cpp
     src/skins/skin_manager.cpp
     src/skins/skin_pack.cpp
     src/skins/skin_preview.cpp
@@ -86,6 +91,7 @@ add_executable(coop_tests
     src/core/logger.cpp
     src/core/hook_engine.cpp
     src/net/embedded_server.cpp
+    src/net/steam_dll.cpp
     src/skins/skin_manager.cpp
     src/skins/skin_pack.cpp
     src/skins/model_preview/mesh.cpp
@@ -117,6 +123,17 @@ target_link_libraries(coop_tests PRIVATE
 )
 
 set_source_files_properties(src/ui/coop_menu.cpp PROPERTIES COMPILE_OPTIONS /utf-8)
+
+# Valve's steam_api64.dll goes inside the mod, which writes it next to the game when it is missing. It is not part of
+# the sources: put your own copy in third_party/steam/.
+set(STEAM_API_DLL ${CMAKE_CURRENT_SOURCE_DIR}/third_party/steam/steam_api64.dll)
+if(EXISTS ${STEAM_API_DLL})
+    file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/steam_api.rc CONTENT "STEAM_API64 RCDATA \"${STEAM_API_DLL}\"\n")
+    target_sources(70_OcarinaCoop PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/steam_api.rc)
+    target_sources(coop_tests PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/steam_api.rc)
+else()
+    message(WARNING "third_party/steam/steam_api64.dll not found: the mod will not create it")
+endif()
 
 add_executable(zo_net_tests
     tests/zo_net_tests.cpp

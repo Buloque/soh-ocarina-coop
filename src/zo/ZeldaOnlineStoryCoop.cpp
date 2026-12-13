@@ -9,6 +9,8 @@
 #include "ZeldaOnlineRoomWindow.hpp"
 #include "ImportantItems.hpp"
 #include "DownedRevive.hpp"
+#include "CoopCutscene.hpp" // the "cena em conjunto" option and who is in a party
+#include <intrin.h>
 
 #include "soh/OTRGlobals.h"
 #include "soh/SaveManager.h"
@@ -1043,11 +1045,19 @@ void ZeldaOnlineClient::StorySendProgress(const StoryProgress& progress, bool se
 
 // Runs every game frame while connected.
 void ZeldaOnlineClient::StoryUpdate() {
-    if (!StoryCoopActive() || gPlayState == nullptr)
+    const bool playing =
+        gPlayState != nullptr && gSaveContext.gameMode == GAMEMODE_NORMAL && gSaveContext.fileNum != 0xFF;
+    if (!playing || !(StoryCoopActive() || CoopCs::Enabled())) {
+        m_storyCsHasPending = false;
+        m_storyCsLastScene = -1;
         return;
-
-    if (gSaveContext.gameMode != GAMEMODE_NORMAL || gSaveContext.fileNum == 0xFF)
+    }
+    if (!StoryCoopActive()) { // no shared story: only the cutscenes together
+        if (m_storyNotifyCooldown > 0)
+            m_storyNotifyCooldown--;
+        StoryWatchCutscenes();
         return;
+    }
 
     m_storyFrame++;
     if (m_storySendCooldown > 0)
@@ -1515,6 +1525,10 @@ void ZeldaOnlineClient::StoryMoveToEra() {
 //    the Deku Tree dying after Gohma, the Chamber of Sages, Kakariko burning ...). It is sent as that transition.
 // The server hands it to the party members in the same scene, who start the same thing unless they are already in a
 // cutscene or a transition (then they are watching it already: both triggered it at the same moment).
+//
+// With "cena em conjunto" on (CoopCs::Enabled) it covers everybody of the same age, in a party or not: the others are
+// pulled to the room where it starts and play it when they arrive. Scripts built into the executable (Deku Tree,
+// Zelda, Ruto ...) travel as their offset in it. Cutscenes coded inside a boss have no script: partners are only pulled.
 // Story flags stay shared as before; only the area intro "seen" flags are per player (STORY_EVENTCHKINF_EXCLUDE).
 
 static inline int ResourceMgr_OTRSigCheck(const char* imgData) {
@@ -1525,6 +1539,9 @@ namespace {
 
 const uint8_t STORY_CS_SCRIPT = 0;
 const uint8_t STORY_CS_TRANSITION = 1;
+const uint8_t STORY_CS_TOGETHER = 4;     // added to the kind: everybody, pulling whoever is elsewhere
+const int STORY_CS_PULL_FRAMES = 20 * 20; // how long a partner being pulled may take to arrive
+const char STORY_CS_EXE[] = "__EXE__";   // a script inside soh.exe: "<build stamp>:<offset>"
 const int STORY_CS_ECHO_FRAMES = 60;     // a cutscene started for a member is not announced back
 const int STORY_CS_PENDING_FRAMES = 100; // how long a received cutscene may wait for a text box to close
 
@@ -1557,7 +1574,8 @@ const StoryIntroCutscene STORY_INTRO_CUTSCENES[] = {
 // cutscenes that only make sense for the player who caused them
 bool StoryCutsceneIsPersonal(const std::string& path) {
     // jumping a fence on Epona, being caught by the Gerudo
-    return path.find("EponaJump") != std::string::npos || path.find("Capture") != std::string::npos;
+    return path.find("EponaJump") != std::string::npos || path.find("Capture") != std::string::npos ||
+           path.find("Owl") != std::string::npos; // the owl flights carry one Link only
 }
 
 // transitions into a cutscene layer that start a minigame for the player who paid for it
@@ -1566,7 +1584,86 @@ bool StoryTransitionIsPersonal(int entrance, int index) {
     return index == 0xFFF0 && (entrance == ENTR_LON_LON_RANCH_ENTRANCE || entrance == ENTR_GERUDOS_FORTRESS_EAST_EXIT);
 }
 
+// Start, size and build stamp of soh.exe, so both games can name a script that is compiled into it.
+struct StoryExeImage {
+    const char* base;
+    uint32_t size;
+    uint32_t stamp;
+};
+StoryExeImage StoryExe() {
+    const char* base = *reinterpret_cast<const char* const*>(__readgsqword(0x60) + 0x10); // PEB->ImageBaseAddress
+    const char* nt = base + *reinterpret_cast<const int32_t*>(base + 0x3C);
+    return { base, *reinterpret_cast<const uint32_t*>(nt + 0x50), *reinterpret_cast<const uint32_t*>(nt + 8) };
+}
+// The name under which the other game finds this script; empty if it cannot be named.
+std::string StoryCutsceneName(const void* segment, int scene) {
+    const char* data = static_cast<const char*>(segment);
+    if (data == nullptr)
+        return {};
+    const StoryExeImage exe = StoryExe();
+    if (data >= exe.base && data < exe.base + exe.size) {
+        // the Temple of Time's built in scripts are the sword pedestal: time travel has its own vote
+        if (scene == SCENE_TEMPLE_OF_TIME)
+            return {};
+        char name[40];
+        snprintf(name, sizeof(name), "%s%08x:%llx", STORY_CS_EXE, exe.stamp, (unsigned long long)(data - exe.base));
+        return name;
+    }
+    return ResourceMgr_OTRSigCheck(data) ? std::string(data) : std::string();
+}
+// The script a member named, inside my executable; nullptr unless it is the same build.
+const char* StoryExeScript(const std::string& name) {
+    unsigned int stamp = 0;
+    unsigned long long offset = 0;
+    const StoryExeImage exe = StoryExe();
+    if (sscanf(name.c_str() + sizeof(STORY_CS_EXE) - 1, "%x:%llx", &stamp, &offset) != 2 || stamp != exe.stamp ||
+        offset >= exe.size)
+        return nullptr;
+    return exe.base + offset;
+}
+bool StoryIsBossScene(int scene) {
+    return (scene >= SCENE_DEKU_TREE_BOSS && scene <= SCENE_GANONDORF_BOSS) || scene == SCENE_GANON_BOSS;
+}
+// A warp song is being played out: it takes the singer away, nobody else follows it.
+bool StoryWarping(PlayState* play) {
+    for (Actor* a = play->actorCtx.actorLists[ACTORCAT_ITEMACTION].head; a; a = a->next) {
+        if (a->id == ACTOR_DEMO_KANKYO && (a->params == 0x0F || a->params == 0x10)) // warp out, warp in
+            return true;
+    }
+    return false;
+}
+// In the middle of a boss fight: nothing may take me out of it.
+bool StoryInBossFight(PlayState* play) {
+    if (!StoryIsBossScene(play->sceneNum))
+        return false;
+    Actor* boss = play->actorCtx.actorLists[ACTORCAT_BOSS].head;
+    return boss != nullptr && boss->colChkInfo.health > 0;
+}
+
 } // namespace
+
+// Ask the server to bring everybody of my age who is not in this room to where I am.
+void ZeldaOnlineClient::StoryPullToCutscene() {
+    auto* window = ZeldaOnlineRoomWindow::Instance;
+    PlayState* play = gPlayState;
+    if (!window || !play)
+        return;
+    int first = 0x4000; // one notice on their side
+    for (const auto& e : window->Players()) {
+        const int id = (int)e.networkID;
+        if (id == MyNetworkID() || e.age != gSaveContext.linkAge || e.sceneNum < 0)
+            continue;
+        if (window->HasParty() ? !e.isInParty
+                               : CoopCs::sPartied.find("," + std::to_string(id) + ",") != std::string::npos)
+            continue;
+        if (e.sceneNum == play->sceneNum && e.roomIndex == (uint8_t)play->roomCtx.curRoom.num)
+            continue;
+        if (e.sceneNum != play->sceneNum && StoryIsBossScene(e.sceneNum))
+            continue; // fighting elsewhere
+        WritePacket(newPacket(CLIENT_PACKET_TELEPORT_TO_PARTY_MEMBER) << PackedUInt2(id | 0x8000 | first));
+        first = 0;
+    }
+}
 
 // Called every frame from StoryUpdate: announces cutscenes that start here, starts the ones members announced.
 void ZeldaOnlineClient::StoryWatchCutscenes() {
@@ -1579,8 +1676,29 @@ void ZeldaOnlineClient::StoryWatchCutscenes() {
         m_storyCsRemoteFrames--;
 
     // time travel runs through the pedestal vote, every member starts that sequence on its own
-    const bool canAnnounce =
-        m_storyCsRemoteFrames == 0 && !m_storyHold && m_storyApprovedFrames == 0 && m_storyMoveEra < 0 && m_partyID != 0;
+    const bool together = CoopCs::Enabled();
+    const bool canAnnounce = m_storyCsRemoteFrames == 0 && !m_storyCsHasPending && !m_storyHold &&
+                             m_storyApprovedFrames == 0 && m_storyMoveEra < 0 && (together || m_partyID != 0);
+    const uint8_t mode = together ? STORY_CS_TOGETHER : 0;
+
+    // a layer the game chose while loading (songs that open a scene, the light arrows ...): no transition told it
+    const bool loadedNow = m_storyCsLastScene >= 0 &&
+                           (play->sceneNum != m_storyCsLastScene || play->gameplayFrames < m_storyCsLastFrames);
+    if (loadedNow) {
+        if (together && canAnnounce && !m_storyCsLayerExpected && gSaveContext.cutsceneIndex >= 0xFFF0 &&
+            gSaveContext.cutsceneIndex != 0xFFFD && gSaveContext.linkAge == m_storyCsLastAge &&
+            !StoryTransitionIsPersonal(gSaveContext.entranceIndex, gSaveContext.cutsceneIndex)) {
+            WritePacket(newPacket(CLIENT_PACKET_STORY_CUTSCENE)
+                        << PackedUInt1(STORY_CS_TRANSITION | mode)
+                        << PackedUInt2((unsigned int)(u16)gSaveContext.entranceIndex)
+                        << PackedUInt2((unsigned int)gSaveContext.cutsceneIndex));
+            m_storyCsSent++;
+        }
+        m_storyCsLayerExpected = false;
+    }
+    m_storyCsLastScene = play->sceneNum;
+    m_storyCsLastFrames = play->gameplayFrames;
+    m_storyCsLastAge = gSaveContext.linkAge;
 
     // a transition into a scene cutscene layer
     if (!transitioning) {
@@ -1588,10 +1706,12 @@ void ZeldaOnlineClient::StoryWatchCutscenes() {
     } else if (!m_storyCsTransitionSeen) {
         m_storyCsTransitionSeen = true;
         const uint16_t index = gSaveContext.nextCutsceneIndex;
+        if (index >= 0xFFF0 && index != 0xFFFF)
+            m_storyCsLayerExpected = true;
         if (canAnnounce && index >= 0xFFF0 && play->linkAgeOnLoad == gSaveContext.linkAge &&
             !StoryTransitionIsPersonal((u16)play->nextEntranceIndex, index)) {
             WritePacket(newPacket(CLIENT_PACKET_STORY_CUTSCENE)
-                        << PackedUInt1(STORY_CS_TRANSITION) << PackedUInt2((unsigned int)(u16)play->nextEntranceIndex)
+                        << PackedUInt1(STORY_CS_TRANSITION | mode) << PackedUInt2((unsigned int)(u16)play->nextEntranceIndex)
                         << PackedUInt2(index));
             m_storyCsSent++;
         }
@@ -1599,17 +1719,22 @@ void ZeldaOnlineClient::StoryWatchCutscenes() {
 
     // a script cutscene starting in this scene
     if (csActive && !m_storyCsWasActive && canAnnounce && gSaveContext.cutsceneIndex >= 0xFFF0) {
-        char* segment = (char*)play->csCtx.segment;
-        if (segment != nullptr && ResourceMgr_OTRSigCheck(segment)) {
-            std::string path(segment);
-            if (!StoryCutsceneIsPersonal(path) && path.size() < 1024) {
-                WritePacket(newPacket(CLIENT_PACKET_STORY_CUTSCENE)
-                            << PackedUInt1(STORY_CS_SCRIPT)
-                            << PackedUInt2((unsigned int)(u16)gSaveContext.entranceIndex)
-                            << PackedUInt2((unsigned int)gSaveContext.cutsceneIndex) << path);
-                m_storyCsSent++;
-            }
+        const std::string name = StoryCutsceneName(play->csCtx.segment, play->sceneNum);
+        if (!name.empty() && !StoryCutsceneIsPersonal(name) && !StoryWarping(play) && name.size() < 1024 &&
+            (together || name.rfind(STORY_CS_EXE, 0) != 0)) {
+            // for a script the "index" field says where it is being played: scene and room
+            const unsigned int place = (unsigned int)(u8)play->sceneNum |
+                                       ((unsigned int)(u8)play->roomCtx.curRoom.num << 8);
+            WritePacket(newPacket(CLIENT_PACKET_STORY_CUTSCENE)
+                        << PackedUInt1(STORY_CS_SCRIPT | mode)
+                        << PackedUInt2((unsigned int)(u16)gSaveContext.entranceIndex) << PackedUInt2(place) << name);
+            m_storyCsSent++;
+            if (together)
+                StoryPullToCutscene();
         }
+    } else if (csActive && !m_storyCsWasActive && together && canAnnounce && StoryIsBossScene(play->sceneNum) &&
+               !CoopCs::GatedScene(play->sceneNum)) {
+        StoryPullToCutscene(); // a cutscene coded inside the boss: bring them, their game does the rest
     }
     m_storyCsWasActive = csActive;
 
@@ -1623,6 +1748,22 @@ void ZeldaOnlineClient::StoryStartRemoteCutscene() {
     PlayState* play = gPlayState;
     Player* player = GET_PLAYER(play);
 
+    // pulled from elsewhere: wait for the warp to bring this game to the room where it plays
+    const bool together = m_storyCsPendingTogether;
+    if (together && m_storyCsPendingKind == STORY_CS_SCRIPT &&
+        (play->sceneNum != (m_storyCsPendingIndex & 0xFF) ||
+         (uint8_t)play->roomCtx.curRoom.num != (m_storyCsPendingIndex >> 8))) {
+        if (++m_storyCsPendingWait >= STORY_CS_PULL_FRAMES || StoryInBossFight(play))
+            m_storyCsHasPending = false;
+        return;
+    }
+    if (m_storyCsPendingKind == STORY_CS_TRANSITION &&
+        ((u16)gSaveContext.entranceIndex == m_storyCsPendingEntrance &&
+         gSaveContext.cutsceneIndex == m_storyCsPendingIndex)) {
+        m_storyCsHasPending = false; // already there
+        return;
+    }
+
     // already in a cutscene or on the way out: watching it already (or something of its own)
     if (play->transitionTrigger == TRANS_TRIGGER_START || play->csCtx.state != CS_STATE_IDLE || m_storyHold ||
         m_storyApprovedFrames > 0 || player == nullptr || gSaveContext.health <= 0 || Downed::IsDown()) {
@@ -1633,7 +1774,7 @@ void ZeldaOnlineClient::StoryStartRemoteCutscene() {
     // still fading in after a load, a text box or an item fanfare of its own: give it a moment
     if (play->transitionTrigger != TRANS_TRIGGER_OFF || play->transitionMode != TRANS_MODE_OFF ||
         play->msgCtx.msgMode != MSGMODE_NONE || Player_InCsMode(play)) {
-        if (++m_storyCsPendingWait >= STORY_CS_PENDING_FRAMES)
+        if (++m_storyCsPendingWait >= (together ? STORY_CS_PULL_FRAMES : STORY_CS_PENDING_FRAMES))
             m_storyCsHasPending = false;
         return;
     }
@@ -1644,6 +1785,7 @@ void ZeldaOnlineClient::StoryStartRemoteCutscene() {
 
     if (m_storyCsPendingKind == STORY_CS_TRANSITION) {
         m_storyCsTransitionSeen = true;
+        m_storyCsLayerExpected = true;
         play->nextEntranceIndex = m_storyCsPendingEntrance;
         gSaveContext.nextCutsceneIndex = m_storyCsPendingIndex;
         play->transitionTrigger = TRANS_TRIGGER_START;
@@ -1655,12 +1797,19 @@ void ZeldaOnlineClient::StoryStartRemoteCutscene() {
                 Flags_SetEventChkInf(intro.flag);
         }
         m_storyCsPath = m_storyCsPendingPath;
-        play->csCtx.segment = (void*)m_storyCsPath.c_str();
+        if (m_storyCsPath.rfind(STORY_CS_EXE, 0) == 0) {
+            const char* script = StoryExeScript(m_storyCsPath);
+            if (script == nullptr)
+                return;
+            play->csCtx.segment = (void*)script;
+        } else {
+            play->csCtx.segment = (void*)m_storyCsPath.c_str();
+        }
         gSaveContext.cutsceneTrigger = 1;
     }
 
     if (m_storyNotifyCooldown == 0) {
-        Notification::Emit({ .message = "Story scene with the party" });
+        Notification::Emit({ .message = together ? "Cutscene em conjunto" : "Story scene with the party" });
         m_storyNotifyCooldown = 3 * 20;
     }
 }
@@ -1673,11 +1822,18 @@ void ZeldaOnlineClient::OnStoryCutscene(ByteStream& packet) {
     uint8_t kind = (uint8_t)packet.Read<PackedUInt1>().value();
     uint16_t entrance = (uint16_t)packet.Read<PackedUInt2>().value();
     uint16_t index = (uint16_t)packet.Read<PackedUInt2>().value();
+    const bool together = (kind & STORY_CS_TOGETHER) != 0;
+    kind &= ~STORY_CS_TOGETHER;
     std::string path = kind == STORY_CS_SCRIPT ? packet.ReadString(packet.BytesLeft()) : std::string();
 
-    if (!StoryCoopActive() || gPlayState == nullptr)
+    if (gPlayState == nullptr || gSaveContext.gameMode != GAMEMODE_NORMAL || gSaveContext.fileNum == 0xFF)
         return;
-    if (kind == STORY_CS_SCRIPT && (path.empty() || path.rfind("__OTR__", 0) != 0))
+    if (together ? !CoopCs::Enabled() : !StoryCoopActive())
+        return;
+    if (kind == STORY_CS_SCRIPT && path.rfind("__OTR__", 0) != 0 &&
+        !(together && path.rfind(STORY_CS_EXE, 0) == 0))
+        return;
+    if (StoryInBossFight(gPlayState) && (kind != STORY_CS_SCRIPT || gPlayState->sceneNum != (index & 0xFF)))
         return;
     if (kind == STORY_CS_TRANSITION && index < 0xFFF0)
         return;
@@ -1688,6 +1844,7 @@ void ZeldaOnlineClient::OnStoryCutscene(ByteStream& packet) {
     m_storyCsHasPending = true;
     m_storyCsPendingWait = 0;
     m_storyCsPendingKind = kind;
+    m_storyCsPendingTogether = together;
     m_storyCsPendingEntrance = entrance;
     m_storyCsPendingIndex = index;
     m_storyCsPendingPath = path;

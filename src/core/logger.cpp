@@ -14,13 +14,15 @@ namespace {
 std::mutex g_logMutex;
 std::ofstream g_logFile;
 HostLogFn g_hostLog = nullptr;
-bool g_enabled = true;
+bool g_enabled = false; // off until the saved option says otherwise
+bool g_decided = false;
+std::string g_early;
 std::filesystem::path g_logPath;
 std::string g_logFilename = "OcarinaCoop.log";
 
 void WriteLine(const char* level, const std::string& msg) {
     std::lock_guard<std::mutex> lock(g_logMutex);
-    if (!g_enabled) {
+    if (!g_enabled && g_decided) {
         return;
     }
 
@@ -29,6 +31,10 @@ void WriteLine(const char* level, const std::string& msg) {
     char header[64];
     std::snprintf(header, sizeof(header), "[%02u:%02u:%02u.%03u] [%s] ",
                   st.wHour, st.wMinute, st.wSecond, st.wMilliseconds, level);
+
+    if (!g_decided && g_early.size() < 64 * 1024) {
+        g_early += header + msg + '\n';
+    }
 
     if (g_logFile.is_open()) {
         g_logFile << header << msg << '\n';
@@ -71,13 +77,18 @@ void Logger::Init(const std::wstring& gameDirectory, HostLogFn hostLog) {
 void Logger::SetEnabled(bool enabled) {
     std::lock_guard<std::mutex> lock(g_logMutex);
     g_enabled = enabled;
+    g_decided = true;
     if (!enabled) {
+        g_early.clear();
         if (g_logFile.is_open()) {
             g_logFile.flush();
             g_logFile.close();
         }
     } else if (!g_logPath.empty() && !g_logFile.is_open()) {
         g_logFile.open(g_logPath, std::ios::out | std::ios::app);
+        g_logFile << g_early;
+        g_logFile.flush();
+        g_early.clear();
     }
 }
 

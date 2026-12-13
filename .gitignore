@@ -6,3 +6,4 @@ src/zo/engine_patches/
 __pycache__/
 *.pyc
 *.log
+third_party/steam/

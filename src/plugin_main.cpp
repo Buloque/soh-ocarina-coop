@@ -64,11 +64,13 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
     std::uintptr_t imageBase = 0;
     std::uint32_t imageSize = 0;
     if (!VerifyTargetExecutable(imageBase, imageSize)) {
+        coop::Logger::SetEnabled(true); // a start that fails is always written down
         coop::Logger::Error("Unsupported soh.exe build (expected SoH 9.3.2 TimeDateStamp=0x6B160C01 SizeOfImage=0x07E7D000).");
         return false;
     }
 
     if (!coop::HookEngine::Init(imageBase, imageSize)) {
+        coop::Logger::SetEnabled(true);
         coop::Logger::Error("Failed to initialize HookEngine.");
         return false;
     }
@@ -76,12 +78,14 @@ extern "C" __declspec(dllexport) bool SohPluginInitialize(const SohPluginContext
     coop::SkinManager::Instance().Init(gameDir);
     coop::SkinPreview::Init(gameDir);
     if (!coop::CoopBridge::Instance().MapAndInstallImage()) {
+        coop::Logger::SetEnabled(true);
         coop::Logger::Error("Failed to map and install ZeldaOnline prelinked image.");
         return false;
     }
     coop::EnemyHarness::InstallHooks();
 
     const SohMenuApi* menuApi = SohGetMenuApi();
+    if (!menuApi) coop::Logger::SetEnabled(true);
     coop::CoopMenu::Register(menuApi, gameDir);
 
     AnnounceMod();

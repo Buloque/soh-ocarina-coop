@@ -50,6 +50,23 @@ struct PendingTeleport {
     int freeFrames;         // consecutive frames without anything that a warp would cut
 };
 PendingTeleport sPendingTp{};
+s32 sArrivalCardScene = -1; // teleported to another scene: its name is still to be shown
+
+// A teleport arrives like a respawn, for which the game shows no place name. Shown here under the game's own rules.
+void ShowArrivalTitleCard() {
+    PlayState* play = gPlayState;
+    if (sArrivalCardScene < 0 || !play || play->sceneNum != sArrivalCardScene ||
+        play->transitionTrigger == TRANS_TRIGGER_START || play->roomCtx.status != 0 || !GET_PLAYER(play))
+        return;
+    sArrivalCardScene = -1;
+    if (!GameInteractor_Should(VB_SHOW_TITLE_CARD, true) || gSaveContext.sceneLayer >= 4 ||
+        !(gEntranceTable[gSaveContext.entranceIndex + gSaveContext.sceneLayer].field &
+          ENTRANCE_INFO_DISPLAY_TITLE_CARD_FLAG) ||
+        (play->sceneNum == SCENE_DODONGOS_CAVERN && !Flags_GetEventChkInf(EVENTCHKINF_ENTERED_DODONGOS_CAVERN)) ||
+        (play->sceneNum == SCENE_BOMBCHU_SHOP && !Flags_GetEventChkInf(EVENTCHKINF_USED_DODONGOS_CAVERN_BLUE_WARP)))
+        return;
+    TitleCard_InitPlaceName(play, &play->actorCtx.titleCtx, GET_PLAYER(play)->giObjectSegment, 160, 120, 144, 24, 20);
+}
 }
 
 extern "C" void (*sKaleidoScopeDrawFunc)(PlayState* play);
@@ -2427,6 +2444,7 @@ void ZeldaOnlineClient::UpdateAppearance() {
 }
 
 void ZeldaOnlineClient::TryTeleport() {
+    ShowArrivalTitleCard();
     if (!sPendingTp.active) return;
     if (gSaveContext.fileNum == 0xFF || gSaveContext.gameMode != GAMEMODE_NORMAL || gSaveContext.health <= 0 ||
         Downed::IsDown()) {
@@ -2471,7 +2489,10 @@ void ZeldaOnlineClient::TryTeleport() {
                 gSaveContext.horseData.angle = player->rideActor->world.rot.y;
             }
 
+            // a race or a game played in a cutscene layer: the destination must not load in that layer
+            if (gSaveContext.cutsceneIndex >= 0xFFF0) gSaveContext.nextCutsceneIndex = 0;
             gSaveContext.respawnFlag = 1;
+            sArrivalCardScene = tp.scene != gPlayState->sceneNum ? tp.scene : -1;
             gSaveContext.respawn[RESPAWN_MODE_DOWN].entranceIndex = gPlayState->nextEntranceIndex = tp.entrance;
             gSaveContext.respawn[RESPAWN_MODE_DOWN].roomIndex = tp.room;
             gSaveContext.respawn[RESPAWN_MODE_DOWN].pos = tp.pos;
@@ -3007,8 +3028,11 @@ void ZeldaOnlineClient::ReportBandwidth() {
 }
 
 void ZeldaOnlineClient::OnGameFrameUpdate() {
-    if (gPlayState == nullptr)
+    if (gPlayState == nullptr) { // reset to file select: what was loaded before means nothing now
+        m_storyCsLastScene = -1;
+        m_storyCsHasPending = false;
         return;
+    }
 
     if (m_blockSceneSetupActors >= 0 && --m_blockSetupActorsFrames <= 0) {
         m_blockSceneSetupActors = -1;

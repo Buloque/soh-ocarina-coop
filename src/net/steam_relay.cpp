@@ -1,4 +1,5 @@
 #include "net/steam_relay.h"
+#include "net/steam_dll.h"
 #include "core/logger.h"
 #include "ui/notifications.h"
 
@@ -207,6 +208,7 @@ bool SteamRelay::Init(const std::wstring& gameDir) {
     }
 
     const std::filesystem::path steamDllPath = std::filesystem::path(gameDir) / L"steam_api64.dll";
+    ProvideSteamApiDll(steamDllPath);
     HMODULE m = LoadLibraryW(steamDllPath.c_str());
     if (!m) {
         m = LoadLibraryW(L"steam_api64.dll");

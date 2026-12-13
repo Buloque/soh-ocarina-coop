@@ -22,6 +22,8 @@ HOST_PDB = os.path.join(ROOT, "test_env", "client1", "debug", "soh.pdb")
 VCVARS = r"D:\Dev\VSBuildTools\VC\Auxiliary\Build\vcvars64.bat"
 VMK_BASELINE = os.path.join(VMK_DLL, "baseline.json")
 
+# keeps the builder's folders out of __FILE__ (the doubled backslash survives the response file quoting)
+TRIM = "/d1trimfile:" + ROOT + "\\\\"
 OUT_DIR = os.path.join(ROOT, "build", "zo_prelink")
 OBJ_DIR = os.path.join(OUT_DIR, "obj")
 OVERLAY_DIR = os.path.join(OUT_DIR, "include_overlay")
@@ -193,7 +195,7 @@ def compile_one(env, cl_exe, includes, defines, options, src_rel, obj_name, hdr_
     ]
     args = [
         "/nologo", "/c", "/O2", "/Oi", "/Gy", "/Gw", "/MT", "/GS-", "/EHsc", "/utf-8", "/bigobj", "/w",
-        "/fp:precise", "/permissive-", "/Zc:preprocessor",
+        "/fp:precise", "/permissive-", "/Zc:preprocessor", TRIM,
         *lang, *options,
         *["/I" + i for i in (extra_inc + includes)],
         *["/D" + d for d in defines],
@@ -415,7 +417,7 @@ def main():
                     lang = ["/std:c++20"] if src_abs.endswith(".cpp") else ["/std:clatest"]
                     args = [
                         "/nologo", "/c", "/O2", "/Oi", "/Gy", "/Gw", "/MT", "/GS-", "/EHsc", "/utf-8", "/bigobj", "/w",
-                        "/fp:precise", "/permissive-", "/Zc:preprocessor",
+                        "/fp:precise", "/permissive-", "/Zc:preprocessor", TRIM,
                         *lang, *options,
                         *["/I" + i for i in includes],
                         *["/D" + d for d in defines],

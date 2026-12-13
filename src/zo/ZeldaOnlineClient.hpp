@@ -184,6 +184,11 @@ class ZeldaOnlineClient : public ZNetworking {
     uint16_t m_storyCsPendingEntrance = 0;
     uint16_t m_storyCsPendingIndex = 0;
     std::string m_storyCsPendingPath;
+    bool m_storyCsPendingTogether = false;
+    bool m_storyCsLayerExpected = false; // a transition announced the cutscene layer that is loading
+    int m_storyCsLastScene = -1;         // -1: was not playing last frame
+    unsigned int m_storyCsLastFrames = 0;
+    int m_storyCsLastAge = 0;
 
     // Story Co-op key dialogue: the text boxes of story NPCs are shown to the members in the same scene
     bool m_storyDlgSpeaking = false;         // this player has a key conversation open
@@ -259,6 +264,7 @@ class ZeldaOnlineClient : public ZNetworking {
     void OnStorySetEra(ByteStream& packet);
     void StoryWatchCutscenes();
     void StoryStartRemoteCutscene();
+    void StoryPullToCutscene();
     void StoryWatchDialogue();
     void StoryReleaseDialogue();
     void OnStoryDialogue(ByteStream& packet);
